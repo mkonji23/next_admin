@@ -64,7 +64,7 @@ const withStudentAuth = <P extends object>(
             if (mounted && studentToken && studentToken !== 'undefined' && studentToken !== 'null') {
                 if (!Cookies.get('x-student-log')) {
                     Cookies.set('x-student-log', studentToken, {
-                        expires: 1,
+                        expires: 14,
                         path: '/',
                         secure: process.env.NODE_ENV === 'production',
                         sameSite: 'Lax'

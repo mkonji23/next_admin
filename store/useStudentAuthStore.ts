@@ -27,7 +27,7 @@ const useStudentAuthStore = create<StudentAuthState>()(
             setStudentAuth: (token, data) => {
                 set({ studentToken: token, studentAuthData: data });
                 Cookies.set('x-student-log', token, {
-                    expires: 1,
+                    expires: 14,
                     path: '/',
                     secure: process.env.NODE_ENV === 'production',
                     sameSite: 'Lax'
@@ -35,6 +35,14 @@ const useStudentAuthStore = create<StudentAuthState>()(
             },
             clearStudentAuth: () => {
                 set({ studentToken: null, studentAuthData: null });
+                // study-run 앱 웹뷰에서 로그아웃/세션 만료된 경우 앱에 알려 앱도 로그아웃시킨다
+                if (typeof window !== 'undefined') {
+                    try {
+                        (window as any).ReactNativeWebView?.postMessage(JSON.stringify({ type: 'LOGOUT' }));
+                    } catch (e) {
+                        console.error('Failed to notify app of logout:', e);
+                    }
+                }
                 Cookies.remove('x-student-log', { path: '/' });
                 Cookies.remove('x-student-log');
                 if (typeof window !== 'undefined') {

@@ -925,17 +925,19 @@ const StudentStatusContent = ({ studentAuthData }: StudentStatusContentProps) =>
                                             />
                                         )}
                                     </div>
-                                    <Button
-                                        icon="pi pi-sign-out"
-                                        severity="secondary"
-                                        text
-                                        rounded
-                                        aria-label="로그아웃"
-                                        tooltip="로그아웃"
-                                        tooltipOptions={{ position: 'bottom' }}
-                                        onClick={handleLogout}
-                                        className="hover:bg-gray-200"
-                                    />
+                                    {!isInApp && (
+                                        <Button
+                                            icon="pi pi-sign-out"
+                                            severity="secondary"
+                                            text
+                                            rounded
+                                            aria-label="로그아웃"
+                                            tooltip="로그아웃"
+                                            tooltipOptions={{ position: 'bottom' }}
+                                            onClick={handleLogout}
+                                            className="hover:bg-gray-200"
+                                        />
+                                    )}
                                 </div>
                                 <div className="flex align-items-center gap-2 flex-wrap mt-1">
                                     <p className="text-500 m-0 text-sm md:text-base">칭찬 현황을 확인해보세요!</p>
