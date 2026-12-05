@@ -7,10 +7,10 @@ interface SimpleLayoutProps {
 }
 
 export const metadata = {
-    title: 'chochoMath',
+    title: '출석부',
     description: '최하정 선생님의 출석부 사이트입니다.',
     openGraph: {
-        title: 'chochoMath',
+        title: '출석부',
         description: '최하정 선생님의 출석부 사이트입니다.',
         url: 'https://chochomath.vercel.app',
         siteName: '출석부',

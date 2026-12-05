@@ -85,6 +85,19 @@ const StudentStatusContent = ({ studentAuthData }: StudentStatusContentProps) =>
         setRandomLoadingGif(getRandomLoadingGif());
     }, []);
 
+    // study-run 앱 웹뷰(?app=1)로 접근한 경우: 앱 자체 스톱워치를 쓰므로 웹 스톱워치 숨김
+    const [isInApp, setIsInApp] = useState(false);
+    useEffect(() => {
+        try {
+            if (new URLSearchParams(window.location.search).get('app') === '1') {
+                sessionStorage.setItem('in_study_run_app', '1');
+            }
+            setIsInApp(sessionStorage.getItem('in_study_run_app') === '1');
+        } catch {
+            /* 접근 불가 시 웹 모드로 동작 */
+        }
+    }, []);
+
     // 최고 순위 계산 (1~3위)
     const highestRank = useMemo(() => {
         let best = 999;
@@ -1092,7 +1105,7 @@ const StudentStatusContent = ({ studentAuthData }: StudentStatusContentProps) =>
                 </Card>
 
                 {/* ⏱️ 순공시간 스톱워치 위젯 */}
-                <StudyStopwatchCard studentId={finalStudentId} studentName={finalName} />
+                {!isInApp && <StudyStopwatchCard studentId={finalStudentId} studentName={finalName} />}
 
                 {/* 🏆 월별 순공 랭킹 & 나의 순위 / TOP 3 (3등까지) */}
                 <StudyRankingCard studentId={finalStudentId} studentName={finalName} currentMonth={currentDate} />

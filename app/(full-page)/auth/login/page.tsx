@@ -1,4 +1,3 @@
-/* eslint-disable @next/next/no-img-element */
 'use client';
 import { useRouter } from 'next/navigation';
 import React, { useContext, useState } from 'react';
@@ -164,68 +163,57 @@ const LoginPage = () => {
     };
 
     return (
-        <div className={containerClassName}>
-            <div className="flex flex-column align-items-center justify-content-center">
-                <img
-                    src={`/layout/images/logo-${layoutConfig.colorScheme === 'light' ? 'dark' : 'white'}.svg`}
-                    alt="Sakai logo"
-                    className="mb-5 w-6rem flex-shrink-0"
-                />
-                <div
-                    style={{
-                        borderRadius: '56px',
-                        padding: '0.3rem',
-                        background: 'linear-gradient(180deg, var(--primary-color) 100%, rgba(33, 150, 243, 0) 30%)'
-                    }}
-                >
-                    <div className="w-full surface-card py-8 px-5 sm:px-8" style={{ borderRadius: '53px' }}>
+        <div
+            className={containerClassName}
+            style={{ background: 'linear-gradient(160deg, var(--primary-50) 0%, var(--surface-ground) 55%, var(--primary-100) 100%)' }}
+        >
+            <div className="w-full px-3 py-5" style={{ maxWidth: '28rem' }}>
+                <div className="surface-card shadow-4 overflow-hidden" style={{ borderRadius: '1.5rem' }}>
+                    <div style={{ height: '6px', background: 'var(--primary-color)' }} />
+                    <div className="px-4 py-6 sm:px-6">
+                        <div className="text-center mb-6">
+                            <h1 className="text-900 text-3xl font-bold white-space-nowrap m-0">출석부 관리시스템</h1>                        </div>
+
                         <form
                             onSubmit={(e) => {
                                 e.preventDefault();
                                 signIn();
                             }}
                         >
-                            <label htmlFor="email1" className="block text-900 text-xl font-medium mb-2">
-                                ID
+                            <label htmlFor="email1" className="block text-700 font-medium mb-2">
+                                아이디
                             </label>
                             <InputText
                                 value={email}
                                 id="email1"
                                 type="text"
                                 inputMode="text"
-                                placeholder="아이디"
-                                className="w-full md:w-30rem mb-5"
-                                style={{ padding: '1rem' }}
+                                autoComplete="username"
+                                placeholder="아이디를 입력하세요"
+                                className="w-full p-3 mb-4"
                                 onChange={(e) => setEmail(korToEng(e.target.value).replace(/[^a-zA-Z0-9_-]/g, ''))}
                             />
 
-                            <label htmlFor="password1" className="block text-900 font-medium text-xl mb-2">
-                                Password
+                            <label htmlFor="password1" className="block text-700 font-medium mb-2">
+                                비밀번호
                             </label>
                             <Password
                                 inputId="password1"
                                 value={password}
                                 onChange={(e) => setPassword(korToEng(e.target.value))}
                                 pt={{
-                                    input: { inputMode: 'latin' }
+                                    input: { inputMode: 'latin', autoComplete: 'current-password' }
                                 }}
-                                placeholder="비밀번호"
+                                placeholder="비밀번호를 입력하세요"
                                 toggleMask
                                 feedback={false}
-                                className="w-full mb-5"
-                                inputClassName="w-full p-3 md:w-30rem"
+                                className="login-password w-full mb-5"
+                                inputClassName="w-full p-3"
                                 maxLength={30}
                             ></Password>
+                            <style>{`.login-password > div { width: 100%; }`}</style>
 
-                            <div className="flex align-items-center justify-content-between mb-5 gap-5">
-                                {/* <a
-                                    className="font-medium no-underline ml-2 text-right cursor-pointer"
-                                    style={{ color: 'var(--primary-color)' }}
-                                >
-                                    비밀번호 찾기 */}
-                                {/* </a> */}
-                                <Button label="Sign In" type="submit" className="w-full p-3 text-xl"></Button>
-                            </div>
+                            <Button label="로그인" type="submit" className="w-full p-3 text-lg" style={{ borderRadius: '0.75rem' }}></Button>
                         </form>
                     </div>
                 </div>

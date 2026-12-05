@@ -60,6 +60,13 @@ const TabbedView = ({ initialTab }: TabbedViewProps) => {
 
     // URL 변경 (브라우저 뒤로/앞으로 가기) 감지 및 탭 활성화
     useEffect(() => {
+        // '/admin' 은 진입 경로일 뿐이므로 탭을 만들지 않고 사용 매뉴얼로 이동
+        if (currentPathname === '/admin') {
+            addTab({ id: '/manual', label: '사용 매뉴얼', path: '/manual' });
+            router.replace('/manual');
+            return;
+        }
+
         if (currentPathname && currentPathname !== activeTab) {
             const tabExists = tabs.some((tab) => tab.id === currentPathname);
             if (tabExists) {
