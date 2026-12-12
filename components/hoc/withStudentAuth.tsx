@@ -341,7 +341,9 @@ const withStudentAuth = <P extends object>(
                 await http.post('/choiMath/student/updatePassword', {
                     studentId: foundStudent.studentId,
                     simplePassword: password,
-                    target: target
+                    target: target,
+                    // verifyStudent 응답으로 받은 1회성 설정 토큰 (본인 확인용)
+                    setupToken: (foundStudent as any).setupToken
                 });
 
                 showToast({
