@@ -89,9 +89,9 @@ const PublicShareViewPage: React.FC = () => {
     // 공유열람 여부체크
     useEffect(() => {
         if (utm_custom && publicUrl && kakaoId) {
-            http.post(`/choiMath/kakao/share/open/${publicUrl}/${kakaoId}`, { disableLoading: true });
+            http.post(`/choiMath/kakao/share/open/${publicUrl}/${kakaoId}`, {}, { disableLoading: true });
         } else if (!utm_custom && publicUrl && !kakaoId) {
-            http.post(`/choiMath/share/mark-read/${publicUrl}`, { disableLoading: true });
+            http.post(`/choiMath/share/mark-read/${publicUrl}`, {}, { disableLoading: true });
         }
     }, [utm_custom, publicUrl, kakaoId]);
 

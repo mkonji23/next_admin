@@ -218,10 +218,11 @@ const KakaoSharePage = (props: any) => {
     const handleShare = (item: ShareItem) => {
         const firstImageUrl = item.shareImageUrls?.[0];
         const imageUrl = typeof firstImageUrl === 'string' ? firstImageUrl : firstImageUrl?.url;
-        const baseUri =
-            process.env.NEXT_PUBLIC_KAKAO_SHARED_URI || (typeof window !== 'undefined' ? window.location.origin : '');
+        const baseUri = (
+            process.env.NEXT_PUBLIC_KAKAO_SHARED_URI || (typeof window !== 'undefined' ? window.location.origin : '')
+        ).replace(/\/+$/, '');
         const kakaoId = generateSecureId();
-        const shareLink = `${baseUri}/kakao-share/public-view/${item?.publicUrl}/?kakaoId=${kakaoId}&utm_custom=kakaoshare`;
+        const shareLink = `${baseUri}/kakao-share/public-view/${item?.publicUrl}?kakaoId=${kakaoId}&utm_custom=kakaoshare`;
 
         // // NOTE - 테스트용 코드
         // http.post('/choiMath/kakao/share/webhookTest', {
