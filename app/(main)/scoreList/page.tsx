@@ -10,28 +10,18 @@ import { InputText } from 'primereact/inputtext';
 import { Dropdown } from 'primereact/dropdown';
 import { Dialog } from 'primereact/dialog';
 import { Tag } from 'primereact/tag';
+import { TabView, TabPanel } from 'primereact/tabview';
 import { FilterMatchMode } from 'primereact/api';
 import { useHttp } from '@/util/axiosInstance';
 import { useToast } from '@/hooks/useToast';
 import { StudentScoreRow } from '@/types/score';
 import * as XLSX from 'xlsx-js-style';
 
-// 고3 제외 (고1, 고2, 전체만)
+// 고3 제외 (고1, 고2만)
 const GRADE_TABS = [
     { label: '고1 전체', value: '1' },
-    { label: '고2 전체', value: '2' },
-    { label: '전체 학생', value: 'all' }
+    { label: '고2 전체', value: '2' }
 ];
-
-// 실제 연도 기반 동적 옵션 생성 (현재 연도 + 1년 ~ 과거 4년)
-const getCurrentYearOptions = (): { label: string; value: number }[] => {
-    const currentYear = new Date().getFullYear();
-    const options: { label: string; value: number }[] = [];
-    for (let y = currentYear + 1; y >= currentYear - 4; y--) {
-        options.push({ label: `${y}년`, value: y });
-    }
-    return options;
-};
 
 const TRACK_OPTIONS = [
     { label: '문과', value: '문과' },
@@ -83,6 +73,86 @@ const getStudentElectives = (row: StudentScoreRow) => {
         elective2: row.scores?.['2-1-mid']?.elective2_name || row.scores?.['2-1-final']?.elective2_name || '',
         elective3: row.scores?.['2-1-mid']?.elective3_name || row.scores?.['2-1-final']?.elective3_name || ''
     };
+};
+
+// 시험 항목 구성 (화면에는 선택한 학년의 항목만 표시)
+const SUBJECT_LABELS: Record<string, string> = {
+    math: '수학',
+    korean: '국어',
+    english: '영어',
+    society: '사회',
+    history: '한국사',
+    science: '과학',
+    elective1_score: '선택1',
+    elective2_score: '선택2',
+    elective3_score: '선택3'
+};
+
+const GRADE1_SUBJECTS = ['math', 'korean', 'english', 'society', 'history', 'science'];
+const GRADE1_OVERALL = ['math', 'korean', 'english', 'society', 'science'];
+const GRADE2_SUBJECTS = ['math', 'korean', 'english', 'elective1_score', 'elective2_score', 'elective3_score'];
+
+const TERMS = [1, 2].flatMap((grade) =>
+    [1, 2].flatMap((semester) =>
+        [
+            { type: 'mid', label: '중간' },
+            { type: 'final', label: '기말' },
+            { type: 'overall', label: '종합' }
+        ].map(({ type, label }) => ({
+            key: `${grade}-${semester}-${type}`,
+            grade,
+            semester,
+            isOverall: type === 'overall',
+            header: type === 'overall' ? `${semester}학기 종합등급` : `${grade}-${semester} ${label}`,
+            excelPrefix: `${grade}-${semester}${label}`,
+            subjects: grade === 2 ? GRADE2_SUBJECTS : type === 'overall' ? GRADE1_OVERALL : GRADE1_SUBJECTS
+        }))
+    )
+);
+
+const excelColumn = (term: (typeof TERMS)[number], subject: string) =>
+    `${term.excelPrefix}_${SUBJECT_LABELS[subject]}${term.isOverall ? '등급' : ''}`;
+
+// 읽기 전용 성적표: 한 학생의 한 학년 성적 전체
+const GradeScoreTable = ({ row, grade }: { row: StudentScoreRow; grade: number }) => {
+    const terms = TERMS.filter((term) => term.grade === grade);
+    const subjects = grade === 2 ? GRADE2_SUBJECTS : GRADE1_SUBJECTS;
+    const electives: Record<string, string> = getStudentElectives(row);
+
+    return (
+        <div style={{ overflowX: 'auto' }}>
+            <table className="w-full text-center text-sm" style={{ borderCollapse: 'collapse', tableLayout: 'fixed', minWidth: '520px' }}>
+                <thead>
+                    <tr>
+                        <th className="p-2 border-1 surface-border surface-100" style={{ width: '130px' }}>{grade}학년</th>
+                        {subjects.map((subject) => (
+                            <th key={subject} className="p-2 border-1 surface-border surface-100">
+                                {electives[subject.replace('_score', '')] || SUBJECT_LABELS[subject]}
+                            </th>
+                        ))}
+                    </tr>
+                </thead>
+                <tbody>
+                    {terms.map((term) => (
+                        <tr key={term.key} className={term.isOverall ? 'surface-50' : undefined}>
+                            <th className="p-2 border-1 surface-border white-space-nowrap">
+                                {term.isOverall ? `${term.semester}학기 종합등급` : term.header}
+                            </th>
+                            {subjects.map((subject) => {
+                                const value = row.scores?.[term.key]?.[subject];
+                                const isBlank = value === undefined || value === null || value === '';
+                                return (
+                                    <td key={subject} className={`p-2 border-1 surface-border ${isBlank ? 'text-400' : 'font-bold text-900'}`}>
+                                        {isBlank ? '-' : value}
+                                    </td>
+                                );
+                            })}
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    );
 };
 
 // 🚀 [초고속 60fps 렌더링 최적화 & 다크모드 완벽 대응 셀 컴포넌트]
@@ -212,9 +282,6 @@ const ScoreListPage = () => {
     const { showToast } = useToast();
     const fileInputRef = useRef<HTMLInputElement>(null);
 
-    // 실제 시간 기반 동적 연도 옵션 생성 및 현재 연도 기본값 설정
-    const yearOptions = useMemo(() => getCurrentYearOptions(), []);
-    const [selectedYear, setSelectedYear] = useState<number>(() => new Date().getFullYear());
     const [selectedGradeTab, setSelectedGradeTab] = useState<string>('1');
     const [loading, setLoading] = useState<boolean>(false);
     const [saving, setSaving] = useState<boolean>(false);
@@ -223,6 +290,24 @@ const ScoreListPage = () => {
         global: { value: null, matchMode: FilterMatchMode.CONTAINS }
     });
     const [globalFilterValue, setGlobalFilterValue] = useState<string>('');
+
+    // 학생별 성적 팝업 대상
+    const [detailStudent, setDetailStudent] = useState<StudentScoreRow | null>(null);
+    const [detailTab, setDetailTab] = useState<number>(1); // 0: 1학년, 1: 2학년
+    // 2학년 학생들의 1학년 때 성적 팝업
+    const [grade1HistoryVisible, setGrade1HistoryVisible] = useState<boolean>(false);
+    const [historyKeyword, setHistoryKeyword] = useState<string>('');
+
+    // 팝업 검색: 학생명 또는 학교명
+    const historyRows = useMemo(() => {
+        const keyword = historyKeyword.trim().toLowerCase();
+        if (!keyword) return scoreData;
+        return scoreData.filter((row) => `${row.name} ${row.school}`.toLowerCase().includes(keyword));
+    }, [scoreData, historyKeyword]);
+    const viewGrade = selectedGradeTab === '2' ? 2 : 1;
+    const viewTerms = TERMS.filter((term) => term.grade === viewGrade);
+
+    const [resetConfirmVisible, setResetConfirmVisible] = useState<boolean>(false);
 
     // 고2 선택과목 설정 모달 상태
     const [electiveModalVisible, setElectiveModalVisible] = useState<boolean>(false);
@@ -233,14 +318,12 @@ const ScoreListPage = () => {
         elective3: ''
     });
 
-    // 데이터 조회 (연도, 학년 변경 시 학생 목록 및 성적 로드)
-    const fetchScores = async (year = selectedYear, grade = selectedGradeTab) => {
+    // 데이터 조회 (학년 변경 시 학생 목록 및 성적 로드)
+    const fetchScores = async (grade = selectedGradeTab) => {
         setLoading(true);
         try {
-            const params: any = { year };
-            if (grade !== 'all') {
-                params.grade = grade;
-            }
+            const params: any = {};
+            params.grade = grade;
             const response = await http.get('/choiMath/score/getScoreList', { params });
             const list = (response.data || []).map((item: any) => ({
                 ...item,
@@ -261,9 +344,9 @@ const ScoreListPage = () => {
     };
 
     useEffect(() => {
-        fetchScores(selectedYear, selectedGradeTab);
+        fetchScores(selectedGradeTab);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [selectedYear, selectedGradeTab]);
+    }, [selectedGradeTab]);
 
     // 변경된 건수 카운트
     const modifiedCount = useMemo(() => {
@@ -369,6 +452,35 @@ const ScoreListPage = () => {
         });
     };
 
+    // 전체 초기화: 화면의 점수와 선택과목만 비움 (일괄 저장 전까지 DB는 그대로)
+    const handleResetAll = () => {
+        setScoreData((prev) =>
+            prev.map((row) => {
+                // 선택한 학년 학생만 비움
+                if (String(row.grade).replace(/[^0-9]/g, '') !== String(viewGrade)) return row;
+
+                const scores: any = { ...(row.scores || {}) };
+                const targetKeys = viewTerms.map((term) => term.key);
+                if (viewGrade === 2) targetKeys.push('electiveSubjects');
+
+                let changed = false;
+                targetKeys.forEach((key) => {
+                    const values = scores[key];
+                    if (!values || !Object.values(values).some((v) => v !== '' && v !== null && v !== undefined)) return;
+                    scores[key] = Object.fromEntries(Object.keys(values).map((field) => [field, '']));
+                    changed = true;
+                });
+                return changed ? { ...row, scores, isModified: true } : row;
+            })
+        );
+        setResetConfirmVisible(false);
+        showToast({
+            severity: 'warn',
+            summary: '전체 초기화',
+            detail: "화면에서만 비웠습니다. '일괄 저장'을 눌러야 반영되고, '새로고침'하면 되돌아옵니다."
+        });
+    };
+
     // 일괄 저장
     const handleSaveBatch = async () => {
         const modifiedRows = scoreData.filter((r) => r.isModified);
@@ -407,7 +519,6 @@ const ScoreListPage = () => {
                     name: r.name,
                     school: r.school,
                     grade: r.grade,
-                    year: r.year || selectedYear,
                     track: r.track || '일반',
                     scores: cleanedScores,
                     memo: r.memo || ''
@@ -415,8 +526,7 @@ const ScoreListPage = () => {
             });
 
             await http.post('/choiMath/score/saveBatchScores', {
-                scoreList: payload,
-                year: selectedYear
+                scoreList: payload
             });
 
             showToast({
@@ -445,8 +555,6 @@ const ScoreListPage = () => {
             return;
         }
 
-        const isGrade1 = selectedGradeTab === '1';
-
         const excelRows = scoreData.map((row) => {
             const baseInfo: any = {
                 '학생ID': row.studentId,
@@ -456,106 +564,18 @@ const ScoreListPage = () => {
                 '계열': row.track || '일반'
             };
 
-            if (isGrade1) {
-                // 1-1 중간
-                baseInfo['1-1중간_수학'] = row.scores?.['1-1-mid']?.math ?? '';
-                baseInfo['1-1중간_국어'] = row.scores?.['1-1-mid']?.korean ?? '';
-                baseInfo['1-1중간_영어'] = row.scores?.['1-1-mid']?.english ?? '';
-                baseInfo['1-1중간_사회'] = row.scores?.['1-1-mid']?.society ?? '';
-                baseInfo['1-1중간_한국사'] = row.scores?.['1-1-mid']?.history ?? '';
-                baseInfo['1-1중간_과학'] = row.scores?.['1-1-mid']?.science ?? '';
-
-                // 1-1 기말
-                baseInfo['1-1기말_수학'] = row.scores?.['1-1-final']?.math ?? '';
-                baseInfo['1-1기말_국어'] = row.scores?.['1-1-final']?.korean ?? '';
-                baseInfo['1-1기말_영어'] = row.scores?.['1-1-final']?.english ?? '';
-                baseInfo['1-1기말_사회'] = row.scores?.['1-1-final']?.society ?? '';
-                baseInfo['1-1기말_한국사'] = row.scores?.['1-1-final']?.history ?? '';
-                baseInfo['1-1기말_과학'] = row.scores?.['1-1-final']?.science ?? '';
-
-                // 1학기 종합등급
-                baseInfo['1학기종합_수학등급'] = row.scores?.['1-1-overall']?.math ?? '';
-                baseInfo['1학기종합_국어등급'] = row.scores?.['1-1-overall']?.korean ?? '';
-                baseInfo['1학기종합_영어등급'] = row.scores?.['1-1-overall']?.english ?? '';
-                baseInfo['1학기종합_사회등급'] = row.scores?.['1-1-overall']?.society ?? '';
-                baseInfo['1학기종합_과학등급'] = row.scores?.['1-1-overall']?.science ?? '';
-
-                // 1-2 중간
-                baseInfo['1-2중간_수학'] = row.scores?.['1-2-mid']?.math ?? '';
-                baseInfo['1-2중간_국어'] = row.scores?.['1-2-mid']?.korean ?? '';
-                baseInfo['1-2중간_영어'] = row.scores?.['1-2-mid']?.english ?? '';
-                baseInfo['1-2중간_사회'] = row.scores?.['1-2-mid']?.society ?? '';
-                baseInfo['1-2중간_한국사'] = row.scores?.['1-2-mid']?.history ?? '';
-                baseInfo['1-2중간_과학'] = row.scores?.['1-2-mid']?.science ?? '';
-
-                // 1-2 기말
-                baseInfo['1-2기말_수학'] = row.scores?.['1-2-final']?.math ?? '';
-                baseInfo['1-2기말_국어'] = row.scores?.['1-2-final']?.korean ?? '';
-                baseInfo['1-2기말_영어'] = row.scores?.['1-2-final']?.english ?? '';
-                baseInfo['1-2기말_사회'] = row.scores?.['1-2-final']?.society ?? '';
-                baseInfo['1-2기말_한국사'] = row.scores?.['1-2-final']?.history ?? '';
-                baseInfo['1-2기말_과학'] = row.scores?.['1-2-final']?.science ?? '';
-
-                // 2학기 종합등급
-                baseInfo['2학기종합_수학등급'] = row.scores?.['1-2-overall']?.math ?? '';
-                baseInfo['2학기종합_국어등급'] = row.scores?.['1-2-overall']?.korean ?? '';
-                baseInfo['2학기종합_영어등급'] = row.scores?.['1-2-overall']?.english ?? '';
-                baseInfo['2학기종합_사회등급'] = row.scores?.['1-2-overall']?.society ?? '';
-                baseInfo['2학기종합_과학등급'] = row.scores?.['1-2-overall']?.science ?? '';
-            } else {
+            if (viewGrade === 2) {
                 const electives = getStudentElectives(row);
                 baseInfo['선택1_과목'] = electives.elective1;
                 baseInfo['선택2_과목'] = electives.elective2;
                 baseInfo['선택3_과목'] = electives.elective3;
-
-                // 2-1 중간
-                baseInfo['2-1중간_수학'] = row.scores?.['2-1-mid']?.math ?? '';
-                baseInfo['2-1중간_국어'] = row.scores?.['2-1-mid']?.korean ?? '';
-                baseInfo['2-1중간_영어'] = row.scores?.['2-1-mid']?.english ?? '';
-                baseInfo['2-1중간_선택1'] = row.scores?.['2-1-mid']?.elective1_score ?? '';
-                baseInfo['2-1중간_선택2'] = row.scores?.['2-1-mid']?.elective2_score ?? '';
-                baseInfo['2-1중간_선택3'] = row.scores?.['2-1-mid']?.elective3_score ?? '';
-
-                // 2-1 기말
-                baseInfo['2-1기말_수학'] = row.scores?.['2-1-final']?.math ?? '';
-                baseInfo['2-1기말_국어'] = row.scores?.['2-1-final']?.korean ?? '';
-                baseInfo['2-1기말_영어'] = row.scores?.['2-1-final']?.english ?? '';
-                baseInfo['2-1기말_선택1'] = row.scores?.['2-1-final']?.elective1_score ?? '';
-                baseInfo['2-1기말_선택2'] = row.scores?.['2-1-final']?.elective2_score ?? '';
-                baseInfo['2-1기말_선택3'] = row.scores?.['2-1-final']?.elective3_score ?? '';
-
-                // 1학기 종합등급
-                baseInfo['1학기종합_수학등급'] = row.scores?.['2-1-overall']?.math ?? '';
-                baseInfo['1학기종합_국어등급'] = row.scores?.['2-1-overall']?.korean ?? '';
-                baseInfo['1학기종합_영어등급'] = row.scores?.['2-1-overall']?.english ?? '';
-                baseInfo['1학기종합_선택1등급'] = row.scores?.['2-1-overall']?.elective1_score ?? '';
-                baseInfo['1학기종합_선택2등급'] = row.scores?.['2-1-overall']?.elective2_score ?? '';
-                baseInfo['1학기종합_선택3등급'] = row.scores?.['2-1-overall']?.elective3_score ?? '';
-
-                // 2-2 중간
-                baseInfo['2-2중간_수학'] = row.scores?.['2-2-mid']?.math ?? '';
-                baseInfo['2-2중간_국어'] = row.scores?.['2-2-mid']?.korean ?? '';
-                baseInfo['2-2중간_영어'] = row.scores?.['2-2-mid']?.english ?? '';
-                baseInfo['2-2중간_선택1'] = row.scores?.['2-2-mid']?.elective1_score ?? '';
-                baseInfo['2-2중간_선택2'] = row.scores?.['2-2-mid']?.elective2_score ?? '';
-                baseInfo['2-2중간_선택3'] = row.scores?.['2-2-mid']?.elective3_score ?? '';
-
-                // 2-2 기말
-                baseInfo['2-2기말_수학'] = row.scores?.['2-2-final']?.math ?? '';
-                baseInfo['2-2기말_국어'] = row.scores?.['2-2-final']?.korean ?? '';
-                baseInfo['2-2기말_영어'] = row.scores?.['2-2-final']?.english ?? '';
-                baseInfo['2-2기말_선택1'] = row.scores?.['2-2-final']?.elective1_score ?? '';
-                baseInfo['2-2기말_선택2'] = row.scores?.['2-2-final']?.elective2_score ?? '';
-                baseInfo['2-2기말_선택3'] = row.scores?.['2-2-final']?.elective3_score ?? '';
-
-                // 2학기 종합등급
-                baseInfo['2학기종합_수학등급'] = row.scores?.['2-2-overall']?.math ?? '';
-                baseInfo['2학기종합_국어등급'] = row.scores?.['2-2-overall']?.korean ?? '';
-                baseInfo['2학기종합_영어등급'] = row.scores?.['2-2-overall']?.english ?? '';
-                baseInfo['2학기종합_선택1등급'] = row.scores?.['2-2-overall']?.elective1_score ?? '';
-                baseInfo['2학기종합_선택2등급'] = row.scores?.['2-2-overall']?.elective2_score ?? '';
-                baseInfo['2학기종합_선택3등급'] = row.scores?.['2-2-overall']?.elective3_score ?? '';
             }
+
+            viewTerms.forEach((term) => {
+                term.subjects.forEach((subject) => {
+                    baseInfo[excelColumn(term, subject)] = row.scores?.[term.key]?.[subject] ?? '';
+                });
+            });
 
             return baseInfo;
         });
@@ -643,7 +663,7 @@ const ScoreListPage = () => {
         XLSX.utils.book_append_sheet(workbook, worksheet, 'Scores');
         XLSX.writeFile(
             workbook,
-            `성적표_${selectedYear}년_${selectedGradeTab === 'all' ? '전체' : selectedGradeTab + '학년'}.xlsx`
+            `성적표_${selectedGradeTab}학년.xlsx`
         );
     };
 
@@ -666,8 +686,6 @@ const ScoreListPage = () => {
                     return;
                 }
 
-                const isGrade1 = selectedGradeTab === '1';
-
                 setScoreData((prev) => {
                     const next = [...prev];
                     importedData.forEach((item) => {
@@ -682,159 +700,32 @@ const ScoreListPage = () => {
                             const scores = { ...cur.scores };
 
                             // 선택과목 정보
-                            if (item['선택1_과목'] !== undefined || item['선택2_과목'] !== undefined || item['선택3_과목'] !== undefined) {
+                            if (['선택1_과목', '선택2_과목', '선택3_과목'].some((col) => item[col])) {
                                 const curElectives = scores.electiveSubjects || {};
                                 scores.electiveSubjects = {
-                                    elective1: item['선택1_과목'] !== undefined ? String(item['선택1_과목']) : curElectives.elective1 || '',
-                                    elective2: item['선택2_과목'] !== undefined ? String(item['선택2_과목']) : curElectives.elective2 || '',
-                                    elective3: item['선택3_과목'] !== undefined ? String(item['선택3_과목']) : curElectives.elective3 || ''
+                                    elective1: String(item['선택1_과목'] ?? curElectives.elective1 ?? ''),
+                                    elective2: String(item['선택2_과목'] ?? curElectives.elective2 ?? ''),
+                                    elective3: String(item['선택3_과목'] ?? curElectives.elective3 ?? '')
                                 };
                             }
 
-                            // 1-1 중간
-                            if (item['1-1중간_수학'] !== undefined) {
-                                scores['1-1-mid'] = {
-                                    ...scores['1-1-mid'],
-                                    math: item['1-1중간_수학'],
-                                    korean: item['1-1중간_국어'],
-                                    english: item['1-1중간_영어'],
-                                    society: item['1-1중간_사회'],
-                                    history: item['1-1중간_한국사'],
-                                    science: item['1-1중간_과학']
-                                };
-                            }
-                            // 1-1 기말
-                            if (item['1-1기말_수학'] !== undefined) {
-                                scores['1-1-final'] = {
-                                    ...scores['1-1-final'],
-                                    math: item['1-1기말_수학'],
-                                    korean: item['1-1기말_국어'],
-                                    english: item['1-1기말_영어'],
-                                    society: item['1-1기말_사회'],
-                                    history: item['1-1기말_한국사'],
-                                    science: item['1-1기말_과학']
-                                };
-                            }
-                            // 1학기 종합
-                            if (item['1학기종합_수학등급'] !== undefined) {
-                                scores['1-1-overall'] = {
-                                    ...scores['1-1-overall'],
-                                    math: item['1학기종합_수학등급'],
-                                    korean: item['1학기종합_국어등급'],
-                                    english: item['1학기종합_영어등급'],
-                                    society: item['1학기종합_사회등급'],
-                                    science: item['1학기종합_과학등급']
-                                };
-                            }
-                            // 1-2 중간
-                            if (item['1-2중간_수학'] !== undefined) {
-                                scores['1-2-mid'] = {
-                                    ...scores['1-2-mid'],
-                                    math: item['1-2중간_수학'],
-                                    korean: item['1-2중간_국어'],
-                                    english: item['1-2중간_영어'],
-                                    society: item['1-2중간_사회'],
-                                    history: item['1-2중간_한국사'],
-                                    science: item['1-2중간_과학']
-                                };
-                            }
-                            // 1-2 기말
-                            if (item['1-2기말_수학'] !== undefined) {
-                                scores['1-2-final'] = {
-                                    ...scores['1-2-final'],
-                                    math: item['1-2기말_수학'],
-                                    korean: item['1-2기말_국어'],
-                                    english: item['1-2기말_영어'],
-                                    society: item['1-2기말_사회'],
-                                    history: item['1-2기말_한국사'],
-                                    science: item['1-2기말_과학']
-                                };
-                            }
-                            // 2학기 종합 (1학년)
-                            if (item['2학기종합_수학등급'] !== undefined && isGrade1) {
-                                scores['1-2-overall'] = {
-                                    ...scores['1-2-overall'],
-                                    math: item['2학기종합_수학등급'],
-                                    korean: item['2학기종합_국어등급'],
-                                    english: item['2학기종합_영어등급'],
-                                    society: item['2학기종합_사회등급'],
-                                    science: item['2학기종합_과학등급']
-                                };
-                            }
+                            // 이전 양식(학년별 파일)의 '1학기종합_' 열은 파일에 담긴 학년으로 판별
+                            const legacyGrade = item['1-1중간_수학'] !== undefined ? 1 : 2;
 
-                            // 2-1 중간
-                            if (item['2-1중간_수학'] !== undefined) {
-                                scores['2-1-mid'] = {
-                                    ...scores['2-1-mid'],
-                                    math: item['2-1중간_수학'],
-                                    korean: item['2-1중간_국어'],
-                                    english: item['2-1중간_영어'],
-                                    elective1_score: item['2-1중간_선택1'],
-                                    elective2_score: item['2-1중간_선택2'],
-                                    elective3_score: item['2-1중간_선택3']
-                                };
-                            }
-                            // 2-1 기말
-                            if (item['2-1기말_수학'] !== undefined) {
-                                scores['2-1-final'] = {
-                                    ...scores['2-1-final'],
-                                    math: item['2-1기말_수학'],
-                                    korean: item['2-1기말_국어'],
-                                    english: item['2-1기말_영어'],
-                                    elective1_score: item['2-1기말_선택1'],
-                                    elective2_score: item['2-1기말_선택2'],
-                                    elective3_score: item['2-1기말_선택3']
-                                };
-                            }
-                            // 2-1 종합
-                            if (item['1학기종합_수학등급'] !== undefined && !isGrade1) {
-                                scores['2-1-overall'] = {
-                                    ...scores['2-1-overall'],
-                                    math: item['1학기종합_수학등급'],
-                                    korean: item['1학기종합_국어등급'],
-                                    english: item['1학기종합_영어등급'],
-                                    elective1_score: item['1학기종합_선택1등급'],
-                                    elective2_score: item['1학기종합_선택2등급'],
-                                    elective3_score: item['1학기종합_선택3등급']
-                                };
-                            }
-
-                            // 2-2 중간
-                            if (item['2-2중간_수학'] !== undefined) {
-                                scores['2-2-mid'] = {
-                                    ...scores['2-2-mid'],
-                                    math: item['2-2중간_수학'],
-                                    korean: item['2-2중간_국어'],
-                                    english: item['2-2중간_영어'],
-                                    elective1_score: item['2-2중간_선택1'],
-                                    elective2_score: item['2-2중간_선택2'],
-                                    elective3_score: item['2-2중간_선택3']
-                                };
-                            }
-                            // 2-2 기말
-                            if (item['2-2기말_수학'] !== undefined) {
-                                scores['2-2-final'] = {
-                                    ...scores['2-2-final'],
-                                    math: item['2-2기말_수학'],
-                                    korean: item['2-2기말_국어'],
-                                    english: item['2-2기말_영어'],
-                                    elective1_score: item['2-2기말_선택1'],
-                                    elective2_score: item['2-2기말_선택2'],
-                                    elective3_score: item['2-2기말_선택3']
-                                };
-                            }
-                            // 2학기 종합 (2학년)
-                            if (item['2학기종합_수학등급'] !== undefined && !isGrade1) {
-                                scores['2-2-overall'] = {
-                                    ...scores['2-2-overall'],
-                                    math: item['2학기종합_수학등급'],
-                                    korean: item['2학기종합_국어등급'],
-                                    english: item['2학기종합_영어등급'],
-                                    elective1_score: item['2학기종합_선택1등급'],
-                                    elective2_score: item['2학기종합_선택2등급'],
-                                    elective3_score: item['2학기종합_선택3등급']
-                                };
-                            }
+                            TERMS.forEach((term) => {
+                                const values: any = {};
+                                term.subjects.forEach((subject) => {
+                                    let value = item[excelColumn(term, subject)];
+                                    if (value === undefined && term.isOverall && term.grade === legacyGrade) {
+                                        value = item[`${term.semester}학기종합_${SUBJECT_LABELS[subject]}등급`];
+                                    }
+                                    // 빈 칸은 기존 점수를 지우지 않음
+                                    if (value !== undefined && value !== '') values[subject] = value;
+                                });
+                                if (Object.keys(values).length > 0) {
+                                    scores[term.key] = { ...scores[term.key], ...values };
+                                }
+                            });
 
                             next[targetIndex] = {
                                 ...cur,
@@ -871,136 +762,29 @@ const ScoreListPage = () => {
         elective: '95px'
     };
 
-    // 1학년 다단 헤더 정의
-    const headerGroupGrade1 = (
+    // 선택한 학년의 다단 헤더
+    const headerGroup = (
         <ColumnGroup>
             <Row>
                 <Column header="학생 정보 (이름 / 학년 / 학교)" rowSpan={2} frozen style={{ width: COL_WIDTH.name, minWidth: COL_WIDTH.name, zIndex: 30 }} />
                 <Column header="계열" rowSpan={2} frozen style={{ width: COL_WIDTH.track, minWidth: COL_WIDTH.track, zIndex: 30, left: COL_WIDTH.name }} />
-                <Column header="1-1 중간" colSpan={6} />
-                <Column header="1-1 기말" colSpan={6} />
-                <Column header="1학기 종합등급" colSpan={5} />
-                <Column header="1-2 중간" colSpan={6} />
-                <Column header="1-2 기말" colSpan={6} />
-                <Column header="2학기 종합등급" colSpan={5} />
+                {viewGrade === 2 && (
+                    <Column header="선택과목 (1·2·3)" rowSpan={2} style={{ width: COL_WIDTH.electives, minWidth: COL_WIDTH.electives }} />
+                )}
+                {viewTerms.map((term) => (
+                    <Column key={term.key} header={term.header} colSpan={term.subjects.length} />
+                ))}
             </Row>
             <Row>
-                {/* 1-1 중간 */}
-                <Column header="수학" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="국어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="영어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="사회" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="한국사" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="과학" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-
-                {/* 1-1 기말 */}
-                <Column header="수학" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="국어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="영어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="사회" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="한국사" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="과학" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-
-                {/* 1학기 종합등급 */}
-                <Column header="수학" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="국어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="영어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="사회" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="과학" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-
-                {/* 1-2 중간 */}
-                <Column header="수학" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="국어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="영어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="사회" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="한국사" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="과학" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-
-                {/* 1-2 기말 */}
-                <Column header="수학" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="국어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="영어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="사회" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="한국사" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="과학" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-
-                {/* 2학기 종합등급 */}
-                <Column header="수학" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="국어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="영어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="사회" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="과학" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
+                {viewTerms.flatMap((term) =>
+                    term.subjects.map((subject) => {
+                        const width = term.grade === 2 && subject.startsWith('elective') ? COL_WIDTH.elective : COL_WIDTH.subject;
+                        return <Column key={`${term.key}.${subject}`} header={SUBJECT_LABELS[subject]} style={{ width, minWidth: width }} />;
+                    })
+                )}
             </Row>
         </ColumnGroup>
     );
-
-    // 2학년 다단 헤더 정의 (선택과목 컬럼 포함)
-    const headerGroupGrade2 = (
-        <ColumnGroup>
-            <Row>
-                <Column header="학생 정보 (이름 / 학년 / 학교)" rowSpan={2} frozen style={{ width: COL_WIDTH.name, minWidth: COL_WIDTH.name, zIndex: 30 }} />
-                <Column header="계열" rowSpan={2} frozen style={{ width: COL_WIDTH.track, minWidth: COL_WIDTH.track, zIndex: 30, left: COL_WIDTH.name }} />
-                <Column header="선택과목 (1·2·3)" rowSpan={2} style={{ width: COL_WIDTH.electives, minWidth: COL_WIDTH.electives }} />
-                <Column header="2-1 중간" colSpan={6} />
-                <Column header="2-1 기말" colSpan={6} />
-                <Column header="1학기 종합등급" colSpan={6} />
-                <Column header="2-2 중간" colSpan={6} />
-                <Column header="2-2 기말" colSpan={6} />
-                <Column header="2학기 종합등급" colSpan={6} />
-            </Row>
-            <Row>
-                {/* 2-1 중간 */}
-                <Column header="수학" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="국어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="영어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="선택1" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} />
-                <Column header="선택2" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} />
-                <Column header="선택3" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} />
-
-                {/* 2-1 기말 */}
-                <Column header="수학" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="국어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="영어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="선택1" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} />
-                <Column header="선택2" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} />
-                <Column header="선택3" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} />
-
-                {/* 1학기 종합등급 */}
-                <Column header="수학" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="국어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="영어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="선택1" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} />
-                <Column header="선택2" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} />
-                <Column header="선택3" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} />
-
-                {/* 2-2 중간 */}
-                <Column header="수학" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="국어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="영어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="선택1" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} />
-                <Column header="선택2" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} />
-                <Column header="선택3" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} />
-
-                {/* 2-2 기말 */}
-                <Column header="수학" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="국어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="영어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="선택1" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} />
-                <Column header="선택2" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} />
-                <Column header="선택3" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} />
-
-                {/* 2학기 종합등급 */}
-                <Column header="수학" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="국어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="영어" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} />
-                <Column header="선택1" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} />
-                <Column header="선택2" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} />
-                <Column header="선택3" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} />
-            </Row>
-        </ColumnGroup>
-    );
-
-    const isGrade1View = selectedGradeTab === '1' || selectedGradeTab === 'all';
 
     return (
         <div className="grid">
@@ -1123,31 +907,27 @@ const ScoreListPage = () => {
                                 disabled={modifiedCount === 0}
                             />
                             <Button
+                                label="전체 초기화"
+                                severity="danger"
+                                size="small"
+                                outlined
+                                disabled={scoreData.length === 0 || loading || saving}
+                                onClick={() => setResetConfirmVisible(true)}
+                            />
+                            <Button
                                 icon="pi pi-refresh"
                                 label="새로고침"
                                 severity="secondary"
                                 size="small"
                                 outlined
-                                onClick={() => fetchScores(selectedYear, selectedGradeTab)}
+                                onClick={() => fetchScores(selectedGradeTab)}
                             />
                         </div>
                     </div>
 
-                    {/* 상단 2행: 넉넉한 고정 너비의 연도/학년 셀렉트박스 & 검색 필터 */}
+                    {/* 상단 2행: 넉넉한 고정 너비의 학년 셀렉트박스 & 검색 필터 */}
                     <div className="flex flex-column md:flex-row md:align-items-center md:justify-content-between gap-3 mb-3 px-1">
                         <div className="flex flex-wrap align-items-center gap-3">
-                            {/* 연도 라벨 + Selectbox (너비 135px로 넉넉하게 확장) */}
-                            <div className="flex align-items-center gap-2">
-                                <label className="font-bold text-sm text-700 whitespace-nowrap">연도:</label>
-                                <Dropdown
-                                    value={selectedYear}
-                                    options={yearOptions}
-                                    onChange={(e) => setSelectedYear(e.value)}
-                                    className="p-inputtext-sm font-semibold"
-                                    style={{ width: '135px' }}
-                                />
-                            </div>
-
                             {/* 학년 라벨 + Selectbox (고3 제외, 너비 145px로 전체 텍스트 완벽 표시) */}
                             <div className="flex align-items-center gap-2">
                                 <label className="font-bold text-sm text-700 whitespace-nowrap">학년:</label>
@@ -1159,6 +939,14 @@ const ScoreListPage = () => {
                                     style={{ width: '145px' }}
                                     placeholder="학년 선택"
                                 />
+                                {viewGrade === 2 && (
+                                    <Button
+                                        label="1학년 때 성적보기"
+                                        size="small"
+                                        outlined
+                                        onClick={() => setGrade1HistoryVisible(true)}
+                                    />
+                                )}
                             </div>
 
                             {/* 검색 라벨 + Input (너비 260px로 여유롭게 검색어/placeholder 노출) */}
@@ -1184,13 +972,13 @@ const ScoreListPage = () => {
 
                     {/* 성적 그리드 테이블 */}
                     <div className="surface-card">
-                        {isGrade1View ? (
                             <DataTable
+                                key={viewGrade}
                                 value={scoreData}
-                                headerColumnGroup={headerGroupGrade1}
+                                headerColumnGroup={headerGroup}
                                 scrollable
                                 scrollHeight="calc(100vh - 280px)"
-                                tableStyle={{ minWidth: '3300px' }}
+                                tableStyle={{ minWidth: viewGrade === 2 ? '3600px' : '3300px' }}
                                 filters={filters}
                                 globalFilterFields={['name', 'school', 'grade', 'track']}
                                 loading={loading}
@@ -1223,126 +1011,19 @@ const ScoreListPage = () => {
                                                         style={{ fontSize: '10px', padding: '1px 5px', height: '18px' }}
                                                     />
                                                 )}
-                                                {row.isModified && (
-                                                    <span
-                                                        className="inline-block border-circle bg-yellow-500 ml-1"
-                                                        style={{ width: '7px', height: '7px' }}
-                                                        title="수정됨"
-                                                    />
-                                                )}
-                                            </div>
-                                            {row.description && (
                                                 <Button
-                                                    icon="pi pi-info-circle"
+                                                    icon="pi pi-chart-bar"
                                                     rounded
                                                     text
-                                                    severity="info"
-                                                    tooltip={row.description}
+                                                    style={{ width: '26px', height: '26px' }}
+                                                    aria-label={`${row.name} 성적 보기`}
+                                                    tooltip="성적 보기"
                                                     tooltipOptions={{ position: 'top' }}
-                                                    style={{ width: '20px', height: '20px', marginLeft: '4px', flexShrink: 0 }}
+                                                    onClick={() => {
+                                                        setDetailTab(viewGrade - 1); // 현재 학년 탭을 기본 선택
+                                                        setDetailStudent(row);
+                                                    }}
                                                 />
-                                            )}
-                                        </div>
-                                    )}
-                                />
-
-                                {/* 계열 컬럼 (1학년: 일반 태그) */}
-                                <Column
-                                    field="track"
-                                    frozen
-                                    style={{ width: COL_WIDTH.track, minWidth: COL_WIDTH.track, zIndex: 10, left: COL_WIDTH.name, backgroundColor: 'var(--surface-card, #ffffff)' }}
-                                    body={(row: StudentScoreRow) => (
-                                        <div className="flex justify-content-center align-items-center">
-                                            <Tag value="일반" className="font-semibold text-xs px-2" style={{ backgroundColor: 'var(--surface-200)', color: 'var(--text-color)' }} />
-                                        </div>
-                                    )}
-                                />
-
-                                {/* 1-1 중간 */}
-                                <Column field="scores.1-1-mid.math" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-1-mid']?.math} studentId={row.studentId} termKey="1-1-mid" subjectKey="math" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-1-mid.korean" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-1-mid']?.korean} studentId={row.studentId} termKey="1-1-mid" subjectKey="korean" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-1-mid.english" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-1-mid']?.english} studentId={row.studentId} termKey="1-1-mid" subjectKey="english" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-1-mid.society" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-1-mid']?.society} studentId={row.studentId} termKey="1-1-mid" subjectKey="society" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-1-mid.history" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-1-mid']?.history} studentId={row.studentId} termKey="1-1-mid" subjectKey="history" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-1-mid.science" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-1-mid']?.science} studentId={row.studentId} termKey="1-1-mid" subjectKey="science" onCellChange={handleScoreInputChange} />} />
-
-                                {/* 1-1 기말 */}
-                                <Column field="scores.1-1-final.math" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-1-final']?.math} studentId={row.studentId} termKey="1-1-final" subjectKey="math" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-1-final.korean" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-1-final']?.korean} studentId={row.studentId} termKey="1-1-final" subjectKey="korean" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-1-final.english" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-1-final']?.english} studentId={row.studentId} termKey="1-1-final" subjectKey="english" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-1-final.society" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-1-final']?.society} studentId={row.studentId} termKey="1-1-final" subjectKey="society" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-1-final.history" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-1-final']?.history} studentId={row.studentId} termKey="1-1-final" subjectKey="history" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-1-final.science" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-1-final']?.science} studentId={row.studentId} termKey="1-1-final" subjectKey="science" onCellChange={handleScoreInputChange} />} />
-
-                                {/* 1학기 종합등급 */}
-                                <Column field="scores.1-1-overall.math" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-1-overall']?.math} studentId={row.studentId} termKey="1-1-overall" subjectKey="math" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-1-overall.korean" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-1-overall']?.korean} studentId={row.studentId} termKey="1-1-overall" subjectKey="korean" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-1-overall.english" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-1-overall']?.english} studentId={row.studentId} termKey="1-1-overall" subjectKey="english" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-1-overall.society" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-1-overall']?.society} studentId={row.studentId} termKey="1-1-overall" subjectKey="society" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-1-overall.science" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-1-overall']?.science} studentId={row.studentId} termKey="1-1-overall" subjectKey="science" onCellChange={handleScoreInputChange} />} />
-
-                                {/* 1-2 중간 */}
-                                <Column field="scores.1-2-mid.math" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-2-mid']?.math} studentId={row.studentId} termKey="1-2-mid" subjectKey="math" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-2-mid.korean" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-2-mid']?.korean} studentId={row.studentId} termKey="1-2-mid" subjectKey="korean" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-2-mid.english" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-2-mid']?.english} studentId={row.studentId} termKey="1-2-mid" subjectKey="english" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-2-mid.society" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-2-mid']?.society} studentId={row.studentId} termKey="1-2-mid" subjectKey="society" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-2-mid.history" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-2-mid']?.history} studentId={row.studentId} termKey="1-2-mid" subjectKey="history" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-2-mid.science" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-2-mid']?.science} studentId={row.studentId} termKey="1-2-mid" subjectKey="science" onCellChange={handleScoreInputChange} />} />
-
-                                {/* 1-2 기말 */}
-                                <Column field="scores.1-2-final.math" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-2-final']?.math} studentId={row.studentId} termKey="1-2-final" subjectKey="math" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-2-final.korean" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-2-final']?.korean} studentId={row.studentId} termKey="1-2-final" subjectKey="korean" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-2-final.english" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-2-final']?.english} studentId={row.studentId} termKey="1-2-final" subjectKey="english" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-2-final.society" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-2-final']?.society} studentId={row.studentId} termKey="1-2-final" subjectKey="society" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-2-final.history" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-2-final']?.history} studentId={row.studentId} termKey="1-2-final" subjectKey="history" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-2-final.science" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-2-final']?.science} studentId={row.studentId} termKey="1-2-final" subjectKey="science" onCellChange={handleScoreInputChange} />} />
-
-                                {/* 2학기 종합등급 */}
-                                <Column field="scores.1-2-overall.math" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-2-overall']?.math} studentId={row.studentId} termKey="1-2-overall" subjectKey="math" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-2-overall.korean" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-2-overall']?.korean} studentId={row.studentId} termKey="1-2-overall" subjectKey="korean" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-2-overall.english" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-2-overall']?.english} studentId={row.studentId} termKey="1-2-overall" subjectKey="english" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-2-overall.society" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-2-overall']?.society} studentId={row.studentId} termKey="1-2-overall" subjectKey="society" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.1-2-overall.science" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['1-2-overall']?.science} studentId={row.studentId} termKey="1-2-overall" subjectKey="science" onCellChange={handleScoreInputChange} />} />
-                            </DataTable>
-                        ) : (
-                            <DataTable
-                                value={scoreData}
-                                headerColumnGroup={headerGroupGrade2}
-                                scrollable
-                                scrollHeight="calc(100vh - 280px)"
-                                tableStyle={{ minWidth: '3600px' }}
-                                filters={filters}
-                                globalFilterFields={['name', 'school', 'grade', 'track']}
-                                loading={loading}
-                                emptyMessage="해당 학년에 등록된 학생 데이터가 없습니다."
-                                size="small"
-                                stripedRows
-                                showGridlines
-                                className="p-datatable-sm score-datatable"
-                            >
-                                {/* 고정 컬럼: 학생 정보 */}
-                                <Column
-                                    field="name"
-                                    frozen
-                                    style={{ width: COL_WIDTH.name, minWidth: COL_WIDTH.name, zIndex: 10, backgroundColor: 'var(--surface-card, #ffffff)' }}
-                                    body={(row: StudentScoreRow) => (
-                                        <div className="flex align-items-center justify-content-between gap-1 px-1 py-1">
-                                            <div className="flex align-items-center flex-wrap gap-1">
-                                                <span className="font-bold text-sm text-900 mr-1">{row.name}</span>
-                                                {row.grade && (
-                                                    <Tag
-                                                        value={`${row.grade}학년`}
-                                                        severity="info"
-                                                        style={{ fontSize: '10px', padding: '1px 5px', height: '18px' }}
-                                                    />
-                                                )}
-                                                {row.school && (
-                                                    <Tag
-                                                        value={row.school}
-                                                        severity="warning"
-                                                        style={{ fontSize: '10px', padding: '1px 5px', height: '18px' }}
-                                                    />
-                                                )}
                                                 {row.isModified && (
                                                     <span
                                                         className="inline-block border-circle bg-yellow-500 ml-1"
@@ -1371,7 +1052,11 @@ const ScoreListPage = () => {
                                     field="track"
                                     frozen
                                     style={{ width: COL_WIDTH.track, minWidth: COL_WIDTH.track, zIndex: 10, left: COL_WIDTH.name, backgroundColor: 'var(--surface-card, #ffffff)' }}
-                                    body={(row: StudentScoreRow) => (
+                                    body={(row: StudentScoreRow) => viewGrade === 1 ? (
+                                        <div className="flex justify-content-center align-items-center">
+                                            <Tag value="일반" className="font-semibold text-xs px-2" style={{ backgroundColor: 'var(--surface-200)', color: 'var(--text-color)' }} />
+                                        </div>
+                                    ) : (
                                         <div className="p-1 flex justify-content-center" style={{ position: "relative", zIndex: 1 }}>
                                             <Dropdown
                                                 value={row.track || '문과'}
@@ -1408,99 +1093,160 @@ const ScoreListPage = () => {
                                 />
 
                                 {/* 선택과목 컬럼: 학생별 선택1, 선택2, 선택3 과목 확인 및 변경 */}
-                                <Column
-                                    header="선택과목"
-                                    style={{ width: COL_WIDTH.electives, minWidth: COL_WIDTH.electives, zIndex: 1 }}
-                                    body={(row: StudentScoreRow) => {
-                                        const electives = getStudentElectives(row);
-                                        const hasAny = electives.elective1 || electives.elective2 || electives.elective3;
+                                {viewGrade === 2 && (
+                                    <Column
+                                        header="선택과목"
+                                        style={{ width: COL_WIDTH.electives, minWidth: COL_WIDTH.electives, zIndex: 1 }}
+                                        body={(row: StudentScoreRow) => {
+                                            const electives = getStudentElectives(row);
+                                            const hasAny = electives.elective1 || electives.elective2 || electives.elective3;
+                                            return (
+                                                <div
+                                                    className="flex flex-column gap-1 p-1 cursor-pointer hover:surface-100 border-round transition-duration-150"
+                                                    onClick={() => handleOpenElectiveModal(row)}
+                                                    title="클릭하여 학생의 선택1, 2, 3 과목 설정"
+                                                >
+                                                    {hasAny ? (
+                                                        <div className="flex flex-column gap-1">
+                                                            {electives.elective1 && (
+                                                                <Tag severity="info" value={`1: ${electives.elective1}`} className="text-overflow-ellipsis overflow-hidden" style={{ fontSize: '10px', padding: '1px 5px', height: '18px', textAlign: 'left' }} />
+                                                            )}
+                                                            {electives.elective2 && (
+                                                                <Tag severity="success" value={`2: ${electives.elective2}`} className="text-overflow-ellipsis overflow-hidden" style={{ fontSize: '10px', padding: '1px 5px', height: '18px', textAlign: 'left' }} />
+                                                            )}
+                                                            {electives.elective3 && (
+                                                                <Tag severity="warning" value={`3: ${electives.elective3}`} className="text-overflow-ellipsis overflow-hidden" style={{ fontSize: '10px', padding: '1px 5px', height: '18px', textAlign: 'left' }} />
+                                                            )}
+                                                        </div>
+                                                    ) : (
+                                                        <Button
+                                                            label="과목 설정"
+                                                            icon="pi pi-pencil"
+                                                            size="small"
+                                                            outlined
+                                                            className="p-button-xs w-full"
+                                                            style={{ height: '28px', fontSize: '11px' }}
+                                                        />
+                                                    )}
+                                                </div>
+                                            );
+                                        }}
+                                    />
+                                )}
+
+                                {viewTerms.flatMap((term) =>
+                                    term.subjects.map((subject) => {
+                                        const isElective = subject.startsWith('elective');
+                                        const width = isElective ? COL_WIDTH.elective : COL_WIDTH.subject;
                                         return (
-                                            <div
-                                                className="flex flex-column gap-1 p-1 cursor-pointer hover:surface-100 border-round transition-duration-150"
-                                                onClick={() => handleOpenElectiveModal(row)}
-                                                title="클릭하여 학생의 선택1, 2, 3 과목 설정"
-                                            >
-                                                {hasAny ? (
-                                                    <div className="flex flex-column gap-1">
-                                                        {electives.elective1 && (
-                                                            <Tag severity="info" value={`1: ${electives.elective1}`} className="text-overflow-ellipsis overflow-hidden" style={{ fontSize: '10px', padding: '1px 5px', height: '18px', textAlign: 'left' }} />
-                                                        )}
-                                                        {electives.elective2 && (
-                                                            <Tag severity="success" value={`2: ${electives.elective2}`} className="text-overflow-ellipsis overflow-hidden" style={{ fontSize: '10px', padding: '1px 5px', height: '18px', textAlign: 'left' }} />
-                                                        )}
-                                                        {electives.elective3 && (
-                                                            <Tag severity="warning" value={`3: ${electives.elective3}`} className="text-overflow-ellipsis overflow-hidden" style={{ fontSize: '10px', padding: '1px 5px', height: '18px', textAlign: 'left' }} />
-                                                        )}
-                                                    </div>
-                                                ) : (
-                                                    <Button
-                                                        label="과목 설정"
-                                                        icon="pi pi-pencil"
-                                                        size="small"
-                                                        outlined
-                                                        className="p-button-xs w-full"
-                                                        style={{ height: '28px', fontSize: '11px' }}
+                                            <Column
+                                                key={`${term.key}.${subject}`}
+                                                field={`scores.${term.key}.${subject}`}
+                                                style={{ width, minWidth: width }}
+                                                body={(row: StudentScoreRow) => (
+                                                    <ScoreCellInput
+                                                        initialValue={row.scores?.[term.key]?.[subject]}
+                                                        studentId={row.studentId}
+                                                        termKey={term.key}
+                                                        subjectKey={subject}
+                                                        subLabel={isElective ? getStudentElectives(row)[subject.replace('_score', '') as 'elective1' | 'elective2' | 'elective3'] : undefined}
+                                                        onCellChange={handleScoreInputChange}
                                                     />
                                                 )}
-                                            </div>
+                                            />
                                         );
-                                    }}
-                                />
-
-                                {/* 2-1 중간 */}
-                                <Column field="scores.2-1-mid.math" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-1-mid']?.math} studentId={row.studentId} termKey="2-1-mid" subjectKey="math" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-1-mid.korean" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-1-mid']?.korean} studentId={row.studentId} termKey="2-1-mid" subjectKey="korean" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-1-mid.english" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-1-mid']?.english} studentId={row.studentId} termKey="2-1-mid" subjectKey="english" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-1-mid.elective1_score" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-1-mid']?.elective1_score} studentId={row.studentId} termKey="2-1-mid" subjectKey="elective1_score" subLabel={getStudentElectives(row).elective1} onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-1-mid.elective2_score" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-1-mid']?.elective2_score} studentId={row.studentId} termKey="2-1-mid" subjectKey="elective2_score" subLabel={getStudentElectives(row).elective2} onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-1-mid.elective3_score" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-1-mid']?.elective3_score} studentId={row.studentId} termKey="2-1-mid" subjectKey="elective3_score" subLabel={getStudentElectives(row).elective3} onCellChange={handleScoreInputChange} />} />
-
-                                {/* 2-1 기말 */}
-                                <Column field="scores.2-1-final.math" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-1-final']?.math} studentId={row.studentId} termKey="2-1-final" subjectKey="math" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-1-final.korean" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-1-final']?.korean} studentId={row.studentId} termKey="2-1-final" subjectKey="korean" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-1-final.english" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-1-final']?.english} studentId={row.studentId} termKey="2-1-final" subjectKey="english" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-1-final.elective1_score" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-1-final']?.elective1_score} studentId={row.studentId} termKey="2-1-final" subjectKey="elective1_score" subLabel={getStudentElectives(row).elective1} onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-1-final.elective2_score" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-1-final']?.elective2_score} studentId={row.studentId} termKey="2-1-final" subjectKey="elective2_score" subLabel={getStudentElectives(row).elective2} onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-1-final.elective3_score" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-1-final']?.elective3_score} studentId={row.studentId} termKey="2-1-final" subjectKey="elective3_score" subLabel={getStudentElectives(row).elective3} onCellChange={handleScoreInputChange} />} />
-
-                                {/* 1학기 종합등급 */}
-                                <Column field="scores.2-1-overall.math" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-1-overall']?.math} studentId={row.studentId} termKey="2-1-overall" subjectKey="math" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-1-overall.korean" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-1-overall']?.korean} studentId={row.studentId} termKey="2-1-overall" subjectKey="korean" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-1-overall.english" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-1-overall']?.english} studentId={row.studentId} termKey="2-1-overall" subjectKey="english" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-1-overall.elective1_score" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-1-overall']?.elective1_score} studentId={row.studentId} termKey="2-1-overall" subjectKey="elective1_score" subLabel={getStudentElectives(row).elective1} onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-1-overall.elective2_score" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-1-overall']?.elective2_score} studentId={row.studentId} termKey="2-1-overall" subjectKey="elective2_score" subLabel={getStudentElectives(row).elective2} onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-1-overall.elective3_score" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-1-overall']?.elective3_score} studentId={row.studentId} termKey="2-1-overall" subjectKey="elective3_score" subLabel={getStudentElectives(row).elective3} onCellChange={handleScoreInputChange} />} />
-
-                                {/* 2-2 중간 */}
-                                <Column field="scores.2-2-mid.math" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-2-mid']?.math} studentId={row.studentId} termKey="2-2-mid" subjectKey="math" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-2-mid.korean" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-2-mid']?.korean} studentId={row.studentId} termKey="2-2-mid" subjectKey="korean" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-2-mid.english" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-2-mid']?.english} studentId={row.studentId} termKey="2-2-mid" subjectKey="english" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-2-mid.elective1_score" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-2-mid']?.elective1_score} studentId={row.studentId} termKey="2-2-mid" subjectKey="elective1_score" subLabel={getStudentElectives(row).elective1} onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-2-mid.elective2_score" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-2-mid']?.elective2_score} studentId={row.studentId} termKey="2-2-mid" subjectKey="elective2_score" subLabel={getStudentElectives(row).elective2} onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-2-mid.elective3_score" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-2-mid']?.elective3_score} studentId={row.studentId} termKey="2-2-mid" subjectKey="elective3_score" subLabel={getStudentElectives(row).elective3} onCellChange={handleScoreInputChange} />} />
-
-                                {/* 2-2 기말 */}
-                                <Column field="scores.2-2-final.math" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-2-final']?.math} studentId={row.studentId} termKey="2-2-final" subjectKey="math" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-2-final.korean" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-2-final']?.korean} studentId={row.studentId} termKey="2-2-final" subjectKey="korean" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-2-final.english" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-2-final']?.english} studentId={row.studentId} termKey="2-2-final" subjectKey="english" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-2-final.elective1_score" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-2-final']?.elective1_score} studentId={row.studentId} termKey="2-2-final" subjectKey="elective1_score" subLabel={getStudentElectives(row).elective1} onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-2-final.elective2_score" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-2-final']?.elective2_score} studentId={row.studentId} termKey="2-2-final" subjectKey="elective2_score" subLabel={getStudentElectives(row).elective2} onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-2-final.elective3_score" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-2-final']?.elective3_score} studentId={row.studentId} termKey="2-2-final" subjectKey="elective3_score" subLabel={getStudentElectives(row).elective3} onCellChange={handleScoreInputChange} />} />
-
-                                {/* 2학기 종합등급 */}
-                                <Column field="scores.2-2-overall.math" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-2-overall']?.math} studentId={row.studentId} termKey="2-2-overall" subjectKey="math" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-2-overall.korean" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-2-overall']?.korean} studentId={row.studentId} termKey="2-2-overall" subjectKey="korean" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-2-overall.english" style={{ width: COL_WIDTH.subject, minWidth: COL_WIDTH.subject }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-2-overall']?.english} studentId={row.studentId} termKey="2-2-overall" subjectKey="english" onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-2-overall.elective1_score" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-2-overall']?.elective1_score} studentId={row.studentId} termKey="2-2-overall" subjectKey="elective1_score" subLabel={getStudentElectives(row).elective1} onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-2-overall.elective2_score" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-2-overall']?.elective2_score} studentId={row.studentId} termKey="2-2-overall" subjectKey="elective2_score" subLabel={getStudentElectives(row).elective2} onCellChange={handleScoreInputChange} />} />
-                                <Column field="scores.2-2-overall.elective3_score" style={{ width: COL_WIDTH.elective, minWidth: COL_WIDTH.elective }} body={(row: StudentScoreRow) => <ScoreCellInput initialValue={row.scores?.['2-2-overall']?.elective3_score} studentId={row.studentId} termKey="2-2-overall" subjectKey="elective3_score" subLabel={getStudentElectives(row).elective3} onCellChange={handleScoreInputChange} />} />
+                                    })
+                                )}
                             </DataTable>
-                        )}
                     </div>
                 </div>
             </div>
 
             {/* 고2 학생별 선택과목 설정 대화상자 */}
+            <Dialog
+                visible={!!detailStudent}
+                onHide={() => setDetailStudent(null)}
+                header={detailStudent ? `${detailStudent.name} 성적 (${detailStudent.school})` : ''}
+                style={{ width: '720px', maxWidth: '95vw' }}
+                modal
+                dismissableMask
+            >
+                {detailStudent && (
+                    <div className="flex flex-column gap-3">
+                        <TabView key={detailStudent.studentId} activeIndex={detailTab} onTabChange={(e) => setDetailTab(e.index)}>
+                            <TabPanel header="1학년">
+                                <GradeScoreTable row={detailStudent} grade={1} />
+                            </TabPanel>
+                            {/* 1학년 학생은 2학년 탭을 숨김 */}
+                            {String(detailStudent.grade).replace(/[^0-9]/g, '') !== '1' && (
+                                <TabPanel header="2학년">
+                                    <GradeScoreTable row={detailStudent} grade={2} />
+                                </TabPanel>
+                            )}
+                        </TabView>
+                    </div>
+                )}
+            </Dialog>
+            
+            <Dialog
+                visible={grade1HistoryVisible}
+                onHide={() => {
+                    setGrade1HistoryVisible(false);
+                    setHistoryKeyword('');
+                }}
+                header={`1학년 때 성적 (${historyRows.length}명)`}
+                style={{ width: '820px', maxWidth: '95vw' }}
+                modal
+                dismissableMask
+            >
+                <div className="mb-3">
+                    <span className="p-input-icon-left w-full">
+                        <i className="pi pi-search text-500" />
+                        <InputText
+                            value={historyKeyword}
+                            onChange={(e) => setHistoryKeyword(e.target.value)}
+                            placeholder="학생명 또는 학교명 검색..."
+                            className="p-inputtext-sm w-full"
+                        />
+                    </span>
+                </div>
+                {historyRows.length === 0 && (
+                    <p className="m-0 text-600">{historyKeyword.trim() ? '검색 결과가 없습니다.' : '2학년 학생이 없습니다.'}</p>
+                )}
+                <div className="flex flex-column gap-4">
+                    {historyRows.map((row, index) => (
+                        <div key={row.studentId}>
+                            <div className="mb-2">
+                                <span className="font-bold text-600 mr-2">{index + 1}.</span>
+                                <span className="font-bold text-900">{row.name}</span>
+                                <span className="text-600 text-sm ml-2">{row.school}</span>
+                            </div>
+                            <GradeScoreTable row={row} grade={1} />
+                        </div>
+                    ))}
+                </div>
+            </Dialog>
+
+            <Dialog
+                visible={resetConfirmVisible}
+                onHide={() => setResetConfirmVisible(false)}
+                header="전체 초기화"
+                style={{ width: '420px' }}
+                modal
+                footer={
+                    <div className="flex justify-content-end gap-2">
+                        <Button label="취소" severity="secondary" text size="small" onClick={() => setResetConfirmVisible(false)} />
+                        <Button label="초기화" severity="danger" size="small" onClick={handleResetAll} />
+                    </div>
+                }
+            >
+            <p className="m-0 line-height-3">
+                    현재 목록에서 <strong>고{viewGrade}</strong> 학생의 {viewGrade}학년 점수{viewGrade === 2 ? '와 선택과목' : ''}를 모두 비웁니다.
+                    <br />
+                    일괄 저장을 누르기 전까지는 저장되지 않습니다.
+                </p>
+            </Dialog>
+
             <Dialog
                 visible={electiveModalVisible}
                 onHide={() => setElectiveModalVisible(false)}
