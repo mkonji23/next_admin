@@ -113,8 +113,16 @@ const TERMS = [1, 2].flatMap((grade) =>
 const excelColumn = (term: (typeof TERMS)[number], subject: string) =>
     `${term.excelPrefix}_${SUBJECT_LABELS[subject]}${term.isOverall ? '등급' : ''}`;
 
-// 읽기 전용 성적표: 한 학생의 한 학년 성적 전체
-const GradeScoreTable = ({ row, grade }: { row: StudentScoreRow; grade: number }) => {
+// 한 학생의 한 학년 성적표. onCellChange 를 넘기면 편집 가능, 없으면 읽기 전용
+const GradeScoreTable = ({
+    row,
+    grade,
+    onCellChange
+}: {
+    row: StudentScoreRow;
+    grade: number;
+    onCellChange?: (studentId: string, termKey: string, subjectKey: string, val: string) => void;
+}) => {
     const terms = TERMS.filter((term) => term.grade === grade);
     const subjects = grade === 2 ? GRADE2_SUBJECTS : GRADE1_SUBJECTS;
     const electives: Record<string, string> = getStudentElectives(row);
@@ -141,6 +149,20 @@ const GradeScoreTable = ({ row, grade }: { row: StudentScoreRow; grade: number }
                             {subjects.map((subject) => {
                                 const value = row.scores?.[term.key]?.[subject];
                                 const isBlank = value === undefined || value === null || value === '';
+                                // 해당 시험에 없는 과목(예: 종합등급의 한국사)은 입력칸을 만들지 않음
+                                if (onCellChange && term.subjects.includes(subject)) {
+                                    return (
+                                        <td key={subject} className="border-1 surface-border">
+                                            <ScoreCellInput
+                                                initialValue={value}
+                                                studentId={row.studentId}
+                                                termKey={term.key}
+                                                subjectKey={subject}
+                                                onCellChange={onCellChange}
+                                            />
+                                        </td>
+                                    );
+                                }
                                 return (
                                     <td key={subject} className={`p-2 border-1 surface-border ${isBlank ? 'text-400' : 'font-bold text-900'}`}>
                                         {isBlank ? '-' : value}
@@ -1198,6 +1220,29 @@ const ScoreListPage = () => {
                 style={{ width: '820px', maxWidth: '95vw' }}
                 modal
                 dismissableMask
+                footer={
+                    <div className="flex justify-content-end align-items-center gap-2 pt-2">
+                        {modifiedCount > 0 && <span className="text-sm text-600 mr-auto">저장 안 된 학생: {modifiedCount}명</span>}
+                        <Button
+                            label="닫기"
+                            severity="secondary"
+                            text
+                            size="small"
+                            onClick={() => {
+                                setGrade1HistoryVisible(false);
+                                setHistoryKeyword('');
+                            }}
+                        />
+                        <Button
+                            icon="pi pi-check"
+                            label="저장"
+                            size="small"
+                            loading={saving}
+                            disabled={modifiedCount === 0}
+                            onClick={handleSaveBatch}
+                        />
+                    </div>
+                }
             >
                 <div className="mb-3">
                     <span className="p-input-icon-left w-full">
@@ -1221,7 +1266,7 @@ const ScoreListPage = () => {
                                 <span className="font-bold text-900">{row.name}</span>
                                 <span className="text-600 text-sm ml-2">{row.school}</span>
                             </div>
-                            <GradeScoreTable row={row} grade={1} />
+                            <GradeScoreTable row={row} grade={1} onCellChange={handleScoreInputChange} />
                         </div>
                     ))}
                 </div>

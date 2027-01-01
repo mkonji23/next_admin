@@ -23,6 +23,9 @@ export interface StudentAuthData {
     profile?: string;
 }
 
+// study-run 웹 버전이 이 페이지를 iframe 으로 띄우는 오리진 (토큰 수신 허용 목록)
+const STUDY_RUN_ORIGINS = ['http://localhost:8081', 'http://127.0.0.1:8081'];
+
 const withStudentAuth = <P extends object>(
     WrappedComponent: React.ComponentType<P & { studentAuthData: StudentAuthData }>
 ) => {
@@ -58,6 +61,22 @@ const withStudentAuth = <P extends object>(
         useEffect(() => {
             setMounted(true);
         }, []);
+
+        // study-run 웹(iframe)에서 전달한 로그인 토큰을 받아 재로그인 없이 진입
+        useEffect(() => {
+            if (window.parent === window) return;
+            const handleMessage = (e: MessageEvent) => {
+                if (e.source !== window.parent || !STUDY_RUN_ORIGINS.includes(e.origin)) return;
+                const { type, token, student } = e.data || {};
+                if (type === 'STUDY_RUN_AUTH' && typeof token === 'string' && student?.studentId) {
+                    setStudentAuth(token, student);
+                }
+            };
+            window.addEventListener('message', handleMessage);
+            // 준비 완료 알림 (민감 정보 없음)
+            window.parent.postMessage({ type: 'STUDY_RUN_READY' }, '*');
+            return () => window.removeEventListener('message', handleMessage);
+        }, [setStudentAuth]);
 
         // 쿠키에 학생 토큰이 없고 스토어에 유효한 토큰이 있으면 쿠키 복구
         useEffect(() => {
