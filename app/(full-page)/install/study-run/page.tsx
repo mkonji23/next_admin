@@ -22,6 +22,16 @@ const RUNNERS = [
     { name: '카피바라', image: 'capy_apple_run.gif' }
 ];
 
+const SCREENS = [
+    { file: 'login', title: '로그인', text: '이름과 휴대전화번호로 시작합니다.' },
+    { file: 'home', title: '홈', text: '칭찬 현황, 주간 순공 랭킹, 공지사항을 확인합니다.' },
+    { file: 'timer', title: '타이머', text: '목표 시간을 정하고 캐릭터와 함께 순공 시간을 잽니다.' },
+    { file: 'history', title: '기록', text: '월 누적, 주간 순공, 연속 공부일을 한눈에 봅니다.' },
+    { file: 'locker', title: '라커룸', text: '파트너 캐릭터와 아이템을 고릅니다.' },
+    { file: 'rank', title: '랭킹', text: '주차별, 월별 순위를 시상대에서 확인합니다.' },
+    { file: 'settings', title: '설정', text: '14종의 배경 테마와 날씨 연동을 설정합니다.' }
+];
+
 const STEPS = [
     { title: 'APK 내려받기', text: '안드로이드 폰에서 다운로드 버튼을 누르면 설치 파일이 바로 저장됩니다.' },
     { title: '설치 허용하기', text: '받은 파일을 열고 안내가 나오면 "출처를 알 수 없는 앱 설치"를 허용한 뒤 설치합니다.' },
@@ -34,7 +44,10 @@ const FEATURES = [
     { icon: 'pi-chart-bar', title: '랭킹', text: '주차별, 월별 순공 랭킹을 시상대에서 확인합니다.' },
     { icon: 'pi-box', title: '라커룸', text: '토끼, 판다, 시바, 카피바라 중 파트너를 고르고 아이템을 바꿔 줍니다.' },
     { icon: 'pi-home', title: '내 현황', text: '앱 홈에서 학원 현황 화면을 바로 볼 수 있습니다.' },
-    { icon: 'pi-moon', title: '절전 모드', text: '검은 화면에 시간만 표시해 배터리를 아낍니다. 화면을 터치하면 돌아옵니다.' }
+    { icon: 'pi-moon', title: '절전 모드', text: '검은 화면에 시간만 표시해 배터리를 아낍니다. 화면을 터치하면 돌아옵니다.' },
+    { icon: 'pi-flag', title: '목표 시간', text: '목표 시간을 정하고 진행 시간과 남은 시간을 바꿔 가며 확인합니다.' },
+    { icon: 'pi-image', title: '배경 테마', text: '심야 도서관, 벚꽃 캠퍼스, 오로라 밤 등 14종 중에서 고릅니다.' },
+    { icon: 'pi-cloud', title: '날씨 연동', text: '서울의 계절, 날씨, 기온에 맞춰 배경이 자동으로 바뀝니다.' }
 ];
 
 const FAQS = [
@@ -89,6 +102,24 @@ export default function InstallStudyRunPage() {
                                     <img src={`${IMG}/${runner.image}`} alt={`달리는 ${runner.name}`} />
                                     <span>{runner.name}</span>
                                 </div>
+                            ))}
+                        </div>
+                    </div>
+                </section>
+
+                <section className={styles.section}>
+                    <div className={styles.wrap}>
+                        <h2 className={styles.heading}>앱 화면</h2>
+                        <p className={styles.lead}>실제 앱 화면으로 미리 살펴보세요.</p>
+                        <div className={styles.screens}>
+                            {SCREENS.map((screen) => (
+                                <figure key={screen.file} className={styles.screen}>
+                                    <img src={`${IMG}/screen-${screen.file}.jpg`} alt={`총총런 ${screen.title} 화면`} width={540} height={1099} loading="lazy" />
+                                    <figcaption>
+                                        <strong>{screen.title}</strong>
+                                        <span>{screen.text}</span>
+                                    </figcaption>
+                                </figure>
                             ))}
                         </div>
                     </div>

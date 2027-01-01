@@ -32,6 +32,13 @@
 .card p { color: #64748b; line-height: 1.65; margin: 0; }
 .icon { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; background: #ede9fe; color: #6d28d9; font-weight: 700; font-size: 1.1rem; }
 
+.screens { display: flex; flex-wrap: wrap; justify-content: center; gap: 32px 24px; margin-top: 48px; }
+.screen { margin: 0; width: calc((100% - 72px) / 4); }
+.screen img { display: block; width: 100%; max-width: 280px; height: auto; margin: 0 auto; border-radius: 20px; border: 6px solid #0f172a; }
+.screen figcaption { margin-top: 14px; }
+.screen strong { display: block; font-size: 1.05rem; margin-bottom: 4px; }
+.screen span { color: #64748b; font-size: 0.92rem; line-height: 1.6; }
+
 .faq { max-width: 720px; margin: 40px auto 0; text-align: left; }
 .faq details { border-bottom: 1px solid #e2e8f0; padding: 16px 0; }
 .faq summary { cursor: pointer; font-weight: 600; }
@@ -46,4 +53,6 @@
     .section { padding: 52px 0; }
     .runners { grid-template-columns: repeat(2, 1fr); }
     .grid { grid-template-columns: 1fr; }
+    .screens { gap: 24px 12px; }
+    .screen { width: calc((100% - 12px) / 2); }
 }
